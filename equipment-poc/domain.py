@@ -37,9 +37,23 @@ zones=pages("/zones?"+urllib.parse.urlencode({"account.id":account,"status":"act
 matches=[z for z in zones if z["name"]==zone]
 if len(matches)!=1: raise SystemExit("Requested zone not accessible")
 zid=matches[0]["id"]
-records=pages(f"/zones/{zid}/dns_records")
-if any(r.get("name") in (host,"*."+zone) for r in records):
-    raise SystemExit("Existing hostname or wildcard DNS record detected; no changes made")
+try:
+    records=pages(f"/zones/{zid}/dns_records")
+except SystemExit as e:
+    if "HTTP 403" not in str(e): raise
+    # Public DNS is independently readable; require authoritative NXDOMAIN before proceeding.
+    import subprocess,re
+    ns=subprocess.check_output(["dig","+short","NS",zone],text=True,timeout=15).splitlines()
+    ns=[n.strip() for n in ns if re.fullmatch(r"[A-Za-z0-9.-]+",n.strip())]
+    if len(ns)<2: raise SystemExit("Unable to verify authoritative DNS; no changes made")
+    for server in ns:
+        answer=subprocess.check_output(["dig","@"+server,host,"A","+norecurse","+time=5","+tries=1"],text=True,timeout=15)
+        if "status: NXDOMAIN" not in answer or not re.search(r"flags:[^;]*\\baa\\b",answer):
+            raise SystemExit("Hostname is not authoritatively NXDOMAIN; no changes made")
+    print("Authoritative public DNS confirms requested hostname does not exist.")
+else:
+    if any(r.get("name") in (host,"*."+zone) for r in records):
+        raise SystemExit("Existing hostname or wildcard DNS record detected; no changes made")
 routes=api(f"/zones/{zid}/workers/routes")["result"]
 import fnmatch
 for r in routes:
