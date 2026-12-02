@@ -110,3 +110,44 @@ export async function scanSerialImage(source,{photo=false,onProgress=()=>{},shou
   const text=reads.find(r=>printedModel(r.text))?.text||reads[0]?.text||'';
   return {...result,raw:text,passes:reads.length};
 }
+
+// Reuse one OCR worker for continuous scanning; manual scans are independent.
+// Frame evidence is accumulated over bounded recent time, never across sessions.
+let liveWorker=null,liveQueue=Promise.resolve(),liveFailuresUntil=0;
+function getLiveWorker(){
+  if(Date.now()<liveFailuresUntil)return Promise.reject(Error('OCR warming up'));
+  if(!liveWorker)liveWorker=(async()=>{
+    const T=await import('https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/+esm');
+    const w=await T.createWorker('eng');
+    await w.setParameters({tessedit_pageseg_mode:'11',user_defined_dpi:'300'});
+    return w;
+  })().catch(e=>{liveWorker=null;liveFailuresUntil=Date.now()+15000;throw e});
+  return liveWorker;
+}
+export function warmOcr(){getLiveWorker().catch(()=>{})}
+export function liveOcr(source,iteration=0){
+  const task=async()=>{
+    const w=await getLiveWorker();
+    // Alternate full, center, and tilted passes. Every frame is an independent
+    // observation; keep the source at camera resolution before cropping.
+    const specs=[
+      {crop:[0,0,1,1],angle:0,scale:1,contrast:true},
+      {crop:[.04,.23,.96,.77],angle:0,scale:1.4,contrast:true},
+      {crop:[.05,.23,.95,.82],angle:20,scale:1.35,contrast:true},
+      {crop:[.05,.23,.95,.82],angle:-20,scale:1.35,contrast:true}
+    ];
+    const c=makeOcrCanvas(source,specs[iteration%specs.length]);
+    try{
+      const {data}=await w.recognize(c,{}, {text:true,tsv:true});
+      return {key:'live-'+iteration,text:data.text||'',tsv:data.tsv||'',confidence:data.confidence};
+    }finally{c.width=c.height=1}
+  };
+  const result=liveQueue.then(task,task);liveQueue=result.catch(()=>{});return result;
+}
+export function liveEvidence(reads,knownSerials=[]){
+  const ranked=rankOcrReads(reads,{knownSerials});
+  // New serials must be explicitly labelled or repeatedly observed. A single
+  // noisy number can never trigger an intake or a transaction.
+  const forKnown=ranked.candidates.filter(c=>knownSerials.includes(c.value)&&(c.count>=2||c.labelled&&c.confidence>=85));
+  return {...ranked,known:forKnown.length===1?forKnown[0].value:null};
+}

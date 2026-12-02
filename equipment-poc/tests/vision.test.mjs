@@ -59,3 +59,13 @@ test('printed model suggestion preserves actual markings without inventing a bra
  assert.equal(printedModel('Camera lens 35mm'),'');
  assert.equal(printedModel('MODEL A123\nMODEL B456'),'');
 });
+test('equipment-only semantic recognition rejects unknown or ambiguous categories',async()=>{
+ const {semanticCategory,badgeModel}=await import('../public/equipment-labels.js');
+ assert.equal(semanticCategory([1,0],[{category:'Camera',vector:[1,0]},{category:'',vector:[0,1]}]).category,'Camera');
+ assert.equal(semanticCategory([0,1],[{category:'Camera',vector:[1,0]},{category:'',vector:[0,1]}]),null);
+ assert.equal(semanticCategory([1,0],[{category:'Camera',vector:[1,0]},{category:'Lens',vector:[1,0]}]),null);
+ assert.equal(gearCategory('joystick'),'');
+ assert.deepEqual(badgeModel('NIKON\nZ 8'),{name:'NIKON Z8',category:'Camera'});
+ assert.equal(badgeModel('Z8'),null);
+ assert.equal(badgeModel('NIKON 24-70mm'),null);
+});

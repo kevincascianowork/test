@@ -32,6 +32,9 @@ jobs:
           node --check public/app.js
           node --check public/vision.js
           node --check public/ocr.js
+          node --check public/semantic-worker.js
+          node --check public/semantic.js
+          node --check public/equipment-labels.js
           node --test tests/*.test.mjs
       - name: Require dedicated Cloudflare credentials
         run: |
@@ -48,6 +51,12 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/vision-smoke" --no-save --ignore-scripts playwright@1.55.0
           NODE_PATH="$RUNNER_TEMP/vision-smoke/node_modules" node tests/inference.cjs
           NODE_PATH="$RUNNER_TEMP/vision-smoke/node_modules" node tests/intake-flow.cjs
+      - name: Verify real rear-view camera recognition
+        run: |
+          # Nikon D200 body back — Marie-Lan Nguyen (Jastrow), Wikimedia Commons, CC BY 2.5.
+          # https://commons.wikimedia.org/wiki/File:Nikon_D200_body_back.jpg
+          curl --fail --location --retry 2 --silent --show-error -A 'EquipmentDeskTest/1.0 (GitHub Actions)' 'https://upload.wikimedia.org/wikipedia/commons/4/47/Nikon_D200_body_back.jpg' -o "$RUNNER_TEMP/camera.jpg"
+          CAMERA_TEST_PHOTO="$RUNNER_TEMP/camera.jpg" NODE_PATH="$RUNNER_TEMP/vision-smoke/node_modules" node tests/semantic-smoke.cjs
       - name: Initialize demo database and deploy
         run: |
           npx --yes wrangler@4 d1 execute equipment-checkout-poc --remote --file=schema.sql

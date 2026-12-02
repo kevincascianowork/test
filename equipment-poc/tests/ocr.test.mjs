@@ -31,3 +31,11 @@ test('a single plausible unlabelled number is only a suggestion',()=>{
  const result=rankOcrReads([{key:'deskew',text:'REG 00345678',tsv:tsv(['00345678',94])}]);
  assert.equal(result.prefill,null);assert.equal(result.candidates[0].value,'00345678');
 });
+test('live OCR requires repeated exact known serials or a strong labelled read',async()=>{
+ const {liveEvidence}=await import('../public/ocr.js');
+ const read={key:'live-1',text:'00001234',tsv:tsv(['00001234',95])};
+ assert.equal(liveEvidence([read],['00001234']).known,null);
+ assert.equal(liveEvidence([read,{...read,key:'live-2'}],['00001234']).known,'00001234');
+ assert.equal(liveEvidence([read,{...read,key:'live-2'}],['0000123']).known,null);
+ assert.equal(liveEvidence([{...read,text:'S/N: 00001234'}],['00001234']).known,'00001234');
+});

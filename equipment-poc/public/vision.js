@@ -60,9 +60,10 @@ export function visualSuggestion(ranked){
   return {name:top.name,category:top.category,score:top.score};
 }
 export function gearCategory(label){
-  const s=label.toLowerCase();
+  const s=String(label||'').toLowerCase();
+  if(/^(camera|lens|audio|lighting|support|computer|other)$/.test(s))return s.charAt(0).toUpperCase()+s.slice(1);
   if(/camera lens|camera lens cap|zoom lens|lens cap/.test(s))return 'Lens';
-  if(/reflex camera|digital camera|polaroid camera|camera|camcorder/.test(s))return 'Camera';
+  if(/reflex camera|digital camera|polaroid camera|photographic camera|video camera|^camera$|camcorder/.test(s))return 'Camera';
   if(/microphone|loudspeaker|headphone|earphone/.test(s))return 'Audio';
   if(/spotlight|studio light|flashlight|lamp/.test(s))return 'Lighting';
   if(/tripod|monopod/.test(s))return 'Support';

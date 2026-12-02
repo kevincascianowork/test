@@ -5,3 +5,27 @@
 .managerShortcut{width:100%;display:flex;align-items:center;justify-content:space-between;min-height:48px;border:1px solid #353538;border-radius:9px;background:#19191b;color:var(--ink);font-size:13px;padding:0 13px;margin:-7px 0 15px;text-align:left}.managerShortcut:hover,.secondaryButton:hover{background:#2a2a2d}.managerShortcut span:last-child{font-size:20px;color:var(--secondary)}.intakeHero{margin-top:13px;min-height:112px}.intakeSteps{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-top:16px}.intakeSteps span{font-size:10px;font-weight:600;text-align:center;color:#85858f;background:#101011;border:1px solid var(--line);border-radius:6px;padding:8px 3px;white-space:nowrap}.intakeSteps span.current{color:#fff;background:#303033;border-color:#48484d}.intakeSteps span.done{color:var(--good);border-color:#2c4435}.intakeGuide{font-size:12px;line-height:1.5;color:var(--secondary);margin:8px 0 10px}.intakeActions{display:flex;align-items:stretch;gap:8px}.intakeActions #intakeCapture{flex:3;margin:0;font-size:13px}.intakeActions #intakeClose{flex:1;background:#252527;border-radius:8px;font-size:13px}.secondaryButton{width:100%;font-size:13px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:#1c1c1e;margin-top:8px;padding:8px 12px}.intakeChoices{display:flex;flex-direction:column;gap:7px;margin:9px 0 13px}.intakeChoices button{padding:9px 12px;border:1px solid var(--line);background:#202022;border-radius:8px;text-align:left;font-size:12px;overflow-wrap:anywhere;line-height:1.4}.intakeChoices button:hover{background:#343438}.duplicateWarning{font-size:12px;line-height:1.45;color:var(--warn);margin:9px 0;padding:10px;background:#292119;border:1px solid #493725;border-radius:7px}
 
 .serial-mode .cameraReticle{inset:36% 7%;border:2px solid #e9f7eb;border-radius:8px;box-shadow:0 0 0 999px #0005}.intakeResult{font-size:13px;line-height:1.5;padding:12px;white-space:pre-line}.intakeChoices button{font-size:13px}.serial-mode .cameraState{background:#080809eb}
+
+/* Camera-first mobile flow: use the entire display, no fake landscape viewport. */
+.cameraFrame{aspect-ratio:auto;height:min(52dvh,430px);border-radius:17px;background:#0b0b0c;border:0;box-shadow:0 0 0 1px #343438}
+.cameraFrame video{object-fit:cover;width:100%;height:100%}
+.cameraReticle{inset:18% 8%;border:2px solid #ffffff9c;border-radius:20px;box-shadow:0 0 0 999px #0002}
+.cameraState{padding:8px 10px;border-radius:999px;background:#09090dc9;left:12px;top:12px;font-size:10px;font-weight:650;letter-spacing:.04em;backdrop-filter:blur(12px)}
+.cameraState:before{content:'';display:inline-block;width:7px;height:7px;margin-right:7px;background:var(--good);border-radius:50%;vertical-align:1px;box-shadow:0 0 9px #74ce9977}
+.camera-open .stats,.camera-open .demo,.camera-open #addShortcut,.camera-open .section-head,.camera-open .manual,.camera-open .scanner>.file,.camera-open .footnote{display:none!important}
+.camera-open .scanner{padding:0;border:0;background:transparent}
+.camera-open .visionResult{padding:12px 13px;margin:9px 0;border:1px solid #303034;border-radius:13px}
+.camera-open .visionResult strong{font-size:17px;letter-spacing:-.3px}
+.camera-open .visionKicker{margin-bottom:5px}
+.camera-open #captureActions .primary{flex:2;background:#262629;color:#fff}
+.camera-open #captureActions #stop{flex:1;background:#f1f1f2;color:#111}
+.camera-open #status{font-size:12px;line-height:1.35;text-align:center;padding:7px 4px;margin:4px 0}
+.intake-open .search,.intake-open .listHeading,.intake-open .listCard,.intake-open #admin>.adminNote{display:none}
+.intake-open #admin{padding:0;background:transparent;border:0}
+.intake-open #intakeCameraPanel{scroll-margin-top:100px}
+.intake-open .cameraFrame{height:min(46dvh,390px)}
+.intake-open #intakeGuide{font-size:14px;color:var(--ink);text-align:center;padding:8px 4px}
+.intake-open .intakeSteps{margin:11px 0}
+.serial-mode .cameraReticle{inset:39% 7%;border:2px solid #e9f7eb;border-radius:9px;box-shadow:0 0 0 999px #0005}
+@media(max-width:480px){.app{border:0}header{padding-inline:20px}main{padding-inline:16px}.camera-open .cameraFrame{height:min(48dvh,390px)}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}

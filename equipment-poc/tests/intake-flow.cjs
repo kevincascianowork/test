@@ -23,7 +23,7 @@ const server=createServer((req,res)=>{
   page.on('pageerror',e=>console.error('Browser error:',e.message));
   await page.addInitScript(()=>{window.BarcodeDetector=class{async detect(){return [{rawValue:'012345678905'}]}}});
   await page.route('https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/+esm',async route=>{
-    await route.fulfill({status:200,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:"export async function createWorker(){return {setParameters:async()=>{},recognize:async()=>({data:{text:'SONY\\nMODEL: ILCE-7RM4\\nS/N: 00001234'}}),terminate:async()=>{}}}"});
+    await route.fulfill({status:200,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:"export async function createWorker(){return {setParameters:async()=>{},recognize:async()=>({data:{text:'SONY\\nMODEL: ILCE-7RM4\\nS/N: 00001234',confidence:92}}),terminate:async()=>{}}}"});
   });
   await page.route('**/api/**',async route=>{
     const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
@@ -34,6 +34,9 @@ const server=createServer((req,res)=>{
     if(path==='/api/assets'&&method==='POST'){
       assert.equal(role,'manager');const body=req.postDataJSON();events.push({path,body});
       const asset={id:'local-test-asset',...body,holder:null};inventory.push(asset);return send({id:asset.id},201);
+    }
+    if(path==='/api/transaction'&&method==='POST'){
+      const body=req.postDataJSON();events.push({path,body});inventory[0].holder=body.action==='checkout'?role:null;return send({ok:true});
     }
     if(path==='/api/vision'&&method==='POST'){
       assert.equal(role,'manager');const body=req.postDataJSON();events.push({path,body});
@@ -46,9 +49,8 @@ const server=createServer((req,res)=>{
   await page.locator('#addShortcut').click();
   await page.locator('#intakeCameraPanel').waitFor({state:'visible',timeout:30000});
   await page.waitForFunction(()=>document.getElementById('intakeVideo').videoWidth>0,{}, {timeout:30000});
-  await page.locator('#intakeCapture').click();
-  await page.waitForFunction(()=>document.getElementById('intakeCapture').textContent==='Read serial / barcode',{}, {timeout:120000});
-  await page.locator('#intakeCapture').click();
+  // No capture buttons: OCR sees the printed model, moves to the label, then prefills the serial.
+  await page.waitForFunction(()=>document.getElementById('assetName').value==='SONY ILCE-7RM4',{}, {timeout:120000});
   await page.waitForFunction(()=>document.getElementById('assetSerial').value==='00001234',{}, {timeout:30000});
   assert.equal(await page.locator('#assetName').inputValue(),'SONY ILCE-7RM4');
   assert.notEqual(await page.locator('#assetSerial').inputValue(),'012345678905');
@@ -77,7 +79,22 @@ const server=createServer((req,res)=>{
   assert.equal(await page.locator('#addShortcut').isVisible(),false);
   await page.locator('nav button[data-view=all]').click();
   assert.equal(await page.locator('#admin').isVisible(),false);
-  console.log('Manager camera intake → label OCR → serial verification → save + reference → scan next; member denied intake: passed');
+  await page.locator('nav button[data-view=scan]').click();
+  // A member opens the camera and reaches the exact match without tapping Scan now.
+  await page.locator('#camera').click();
+  await page.locator('#matches .result').waitFor({state:'visible',timeout:120000});
+  assert.equal(await page.locator('#matches .result strong').innerText(),'SONY ILCE-7RM4');
+  assert.equal(inventory[0].holder,null);
+  await page.locator('#matches button').click();
+  await page.waitForFunction(()=>document.getElementById('status').textContent.includes('Checked out successfully'));
+  assert.equal(inventory[0].holder,'member');
+  await page.locator('#in').click();
+  await page.locator('#camera').click();
+  await page.locator('#matches button').waitFor({state:'visible',timeout:120000});
+  await page.locator('#matches button').click();
+  await page.waitForFunction(()=>document.getElementById('status').textContent.includes('Returned successfully'));
+  assert.equal(inventory[0].holder,null);
+  console.log('Hands-free manager intake → save + numeric visual reference → member automatic exact-serial match → check out and return: passed');
   await context.close();
  }finally{if(browser)await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
