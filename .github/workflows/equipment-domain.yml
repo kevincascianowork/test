@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/equipment-domain.yml
+      - equipment-poc/domain.py
 permissions:
   contents: read
 concurrency:
