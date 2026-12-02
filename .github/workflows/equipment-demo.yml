@@ -31,6 +31,7 @@ jobs:
           node --check worker.js
           node --check public/app.js
           node --check public/vision.js
+          node --check public/ocr.js
           node --test tests/*.test.mjs
       - name: Require dedicated Cloudflare credentials
         run: |

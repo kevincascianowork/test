@@ -1,4 +1,5 @@
-import {MODEL,embedding,classify,rankReferences,visualSuggestion,gearCategory,serialCandidates,exactSerialMatches,intakeSerials,printedModel} from './vision.js';
+import {MODEL,embedding,classify,rankReferences,visualSuggestion,gearCategory,exactSerialMatches,printedModel} from './vision.js';
+import {scanSerialImage} from './ocr.js';
 const $=id=>document.getElementById(id);
 let assets=[],history=[],references=[],mode='checkout',view='scan',stream=null,working=false,me=null;
 let epoch=0,liveTimer=null,liveBusy=false,referenceFiles=[],intakeFile=null,intakeBusy=false,teaching=false,referenceError='';
@@ -72,13 +73,13 @@ function navigate(next){
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>navigate(b.dataset.view));
 $('addShortcut').onclick=()=>{if(me?.role==='manager'){navigate('all');startIntakeCamera()}};
 function showVision(title,detail){$('visionResult').hidden=false;$('visionTitle').textContent=title;$('visionDetail').textContent=detail}
-function frame(v=$('video')){
+function frame(v=$('video'),limit=1600){
   if(!v.videoWidth)return null;
-  const c=document.createElement('canvas');const scale=Math.min(1,1600/Math.max(v.videoWidth,v.videoHeight));c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c;
+  const c=document.createElement('canvas');const scale=Math.min(1,limit/Math.max(v.videoWidth,v.videoHeight));c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c;
 }
-async function fileCanvas(file){
+async function fileCanvas(file,limit=1800){
   const url=URL.createObjectURL(file);try{
-    const img=new Image();img.src=url;await img.decode();const c=document.createElement('canvas'),scale=Math.min(1,1800/Math.max(img.naturalWidth,img.naturalHeight));
+    const img=new Image();img.src=url;await img.decode();const c=document.createElement('canvas'),scale=Math.min(1,limit/Math.max(img.naturalWidth,img.naturalHeight));
     c.width=Math.round(img.naturalWidth*scale);c.height=Math.round(img.naturalHeight*scale);if(!c.width||!c.height)throw Error('Invalid photo');
     c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c;
   }finally{URL.revokeObjectURL(url)}
@@ -93,7 +94,7 @@ $('camera').onclick=async()=>{
   if(working||stream)return;stop();const token=epoch;$('matches').replaceChildren();$('serial').value='';$('camera').disabled=true;
   showVision('Starting AI vision','The first scan loads the local AI models. No camera image is uploaded.');
   try{
-    const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
     if(token!==epoch||view!=='scan'){next.getTracks().forEach(t=>t.stop());return}
     stream=next;lastVisual=null;lastVisionTime=0;$('video').srcObject=stream;$('cameraFrame').hidden=false;$('captureActions').hidden=false;$('camera').hidden=true;await $('video').play();
     status('Start with the entire item, then move to the serial number.');$('cameraState').textContent='LIVE · ON DEVICE';
@@ -143,9 +144,6 @@ async function barcodeValues(c){
   if(!values.length){try{const {BrowserMultiFormatReader}=await import('https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/+esm');const img=new Image();img.src=c.toDataURL();await img.decode();const r=await new BrowserMultiFormatReader().decodeFromImageElement(img);values=[r.getText()]}catch{}}
   return values;
 }
-async function textRecognition(c){
-  const T=await import('https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/+esm'),worker=await T.createWorker('eng');try{return (await worker.recognize(c)).data.text}finally{await worker.terminate()}
-}
 async function read(c,includeVisual=false){
   if(working)return;working=true;const token=epoch;
   $('matches').replaceChildren();$('serial').value='';$('capture').disabled=true;status('Reading serial / barcode on this device…');
@@ -153,15 +151,20 @@ async function read(c,includeVisual=false){
     if(includeVisual){showVision('Analyzing photo…','AI is looking for a category or registered model.');await loadReferences();const v=await inspect(c);if(token!==epoch)return;showVision(...describeVision(v))}
     const values=await barcodeValues(c);if(token!==epoch)return;
     let found=exactSerialMatches(assets,values);
-    if(!found.length){status('Reading printed text…');const raw=await textRecognition(c);if(token!==epoch)return;found=exactSerialMatches(assets,values,raw);const labelled=serialCandidates(raw);if(!found.length&&labelled.length===1)$('serial').value=labelled[0]}
+    if(!found.length){
+      const ocr=await scanSerialImage(c,{photo:includeVisual,knownSerials:assets.map(a=>a.serial),onProgress:(i,n)=>status('Reading serial · pass '+i+' of '+n+'…'),shouldContinue:()=>token===epoch});
+      if(token!==epoch)return;
+      found=exactSerialMatches(assets,ocr.candidates.map(x=>x.value));
+      if(!found.length&&ocr.prefill)$('serial').value=ocr.prefill;
+    }
     const serials=[...new Set(found.map(a=>normalize(a.serial)))];
     if(serials.length===1){stop();lookup(serials[0]);}
     else status(serials.length?'Multiple serials detected. Scan just one item or enter its serial.':'No exact serial match. Check the label in good light or enter it manually.');
   }catch{if(token===epoch)status('Serial scanner unavailable. Use manual serial lookup.')}
   finally{working=false;$('capture').disabled=false}
 }
-$('capture').onclick=async()=>{const c=frame();if(c)await read(c)};
-$('photo').onchange=async()=>{const f=$('photo').files[0];if(!f)return;try{if(working)return;stop();$('matches').replaceChildren();await read(await fileCanvas(f),true)}catch{status('Unable to read photo. Try a new photo or enter the serial manually.')}finally{$('photo').value=''}};
+$('capture').onclick=async()=>{const c=frame($('video'),2560);if(c)await read(c)};
+$('photo').onchange=async()=>{const f=$('photo').files[0];if(!f)return;try{if(working)return;stop();$('matches').replaceChildren();await read(await fileCanvas(f,2560),true)}catch{status('Unable to read photo. Try a new photo or enter the serial manually.')}finally{$('photo').value=''}};
 async function teach(assetId,files,onProgress){
   let count=0;for(const f of files.slice(0,4)){
     onProgress(`Learning photo ${count+1} of ${Math.min(files.length,4)}…`);
@@ -190,17 +193,18 @@ function intakeStep(next){
   intakeStage=next;
   const order=['equipment','serial','review'],active=order.indexOf(next);
   for(let i=0;i<3;i++)$('intakeStep'+(i+1)).className=i===active?'current':i<active?'done':'';
+  $('intakeCameraPanel').classList.toggle('serial-mode',next==='serial');
   $('intakeCapture').textContent=next==='equipment'?'Capture equipment':'Read serial / barcode';
   $('intakeSkip').textContent=next==='equipment'?'Skip to serial label':'Back: capture equipment';
   $('intakeSkip').hidden=next==='review';
-  $('intakeGuide').textContent=next==='equipment'?'Center the complete item. Capture a clear view for AI recognition.':next==='serial'?'Move close to the manufacturer serial or barcode. Keep the text sharp and well lit.':'Review the equipment details below, then save.';
+  $('intakeGuide').textContent=next==='equipment'?'Center the complete item. Capture a clear view for AI recognition.':next==='serial'?'Center only the serial number or barcode inside the narrow box. Hold the phone level and move close until the characters are sharp.':'Review the equipment details below, then save.';
 }
 function stopIntake(){
   intakeEpoch++;intakeStream?.getTracks().forEach(t=>t.stop());intakeStream=null;
   $('intakeVideo').srcObject=null;$('intakeCameraPanel').hidden=true;$('intakeCamera').hidden=false;
 }
 function setIntakeBusy(b){
-  intakeBusy=b;$('intakeCapture').disabled=b;$('intakeSkip').disabled=b;$('intakePhoto').disabled=b;
+  intakeBusy=b;$('intakeCapture').disabled=b;$('intakeSkip').disabled=b;$('intakePhoto').disabled=b;$('intakeLabelPhoto').disabled=b;
   $('addForm').querySelector('button[type=submit]').disabled=b||teaching;
 }
 async function startIntakeCamera(){
@@ -219,54 +223,53 @@ $('intakeCamera').onclick=startIntakeCamera;$('scanNext').onclick=startIntakeCam
 $('intakeClose').onclick=()=>{stopIntake();$('addStatus').textContent='Camera closed. You can review the scanned details or enter them manually.'};
 $('intakeSkip').onclick=()=>{if(!intakeBusy)intakeStep(intakeStage==='equipment'?'serial':'equipment')};
 function canvasBlob(c){return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Could not capture reference image')),'image/jpeg',.85))}
-async function readIntakeLabel(c){
-  // Barcode and printed text are independent. If one fails we still keep the other.
-  const [bar,ocr]=await Promise.allSettled([barcodeValues(c),textRecognition(c)]);
-  return {values:bar.status==='fulfilled'?bar.value:[],raw:ocr.status==='fulfilled'?ocr.value:'',ocrFailed:ocr.status==='rejected'};
+async function readIntakeLabel(c,{photo=false,token=intakeEpoch}={}){
+  const progress=(i,n)=>{if(token!==intakeEpoch)return;const text='Reading serial · pass '+i+' of '+n+'…';if(photo){$('intakeResult').hidden=false;$('intakeResult').textContent=text}else $('intakeGuide').textContent=text};
+  const [bar,ocr]=await Promise.allSettled([barcodeValues(c),scanSerialImage(c,{photo,onProgress:progress,shouldContinue:()=>token===intakeEpoch})]);
+  return {values:bar.status==='fulfilled'?bar.value:[],ocr:ocr.status==='fulfilled'?ocr.value:{raw:'',candidates:[],prefill:null,ambiguous:false},ocrFailed:ocr.status==='rejected'};
 }
-function applyIntake(result,raw,values,ocrFailed,stage){
-  const serials=intakeSerials(raw,values),model=printedModel(raw),name=$('assetName'),serial=$('assetSerial'),category=$('assetCategory');
+function applyIntake(result,ocr,values,ocrFailed,stage){
+  const raw=ocr.raw||'',model=printedModel(raw),name=$('assetName'),serial=$('assetSerial'),category=$('assetCategory');
   const visualName=result?.suggestion?.name||'',label=result?.labels?.[0]?.label||'',cat=result?.suggestion?.category||gearCategory(label);
-  // Never replace a manager's typed/previously confirmed data silently.
   if(!name.value&&(visualName||model))name.value=visualName||model;
   if(cat&&category.value==='Other')category.value=cat;
-  if(serials.prefill&&!serial.value)serial.value=serials.prefill;
+  if(ocr.prefill&&!serial.value)serial.value=ocr.prefill;
   const choices=$('intakeChoices');choices.replaceChildren();
   const names=[...new Set([visualName,model].filter(Boolean))];
   for(const n of names)if(normalize(n)!==normalize(name.value)){
     const b=el('button','Use model: '+n);b.type='button';b.onclick=()=>{name.value=n;showDuplicateWarning()};choices.append(b);
   }
-  for(const item of serials.candidates){
-    const b=el('button','Use serial: '+item.value+' · '+item.source);b.type='button';b.onclick=()=>{serial.value=item.value;showDuplicateWarning()};choices.append(b);
+  const suggestions=[...(ocr.candidates||[])];
+  for(const value of values){const v=normalize(value);if(/^[A-Z0-9][A-Z0-9 ._/-]{0,63}$/.test(v)&&!suggestions.some(s=>s.value===v))suggestions.push({value:v,source:'Barcode · verify it is a serial'})}
+  for(const item of suggestions.slice(0,4)){
+    const b=el('button','Use serial: '+item.value+' · '+item.source);b.type='button';b.onclick=()=>{serial.value=item.value;showDuplicateWarning();$('assetSerial').scrollIntoView({block:'center',behavior:'smooth'});};choices.append(b);
   }
   choices.hidden=!choices.children.length;
-  let text=stage==='equipment'?'Equipment captured.':'Serial label scanned.';
+  let text=stage==='equipment'?'Equipment captured.':'Serial scan complete.';
   if(result){const [title]=describeVision(result);text+='\nAI: '+title;}
   if(model)text+='\nPrinted model: '+model;
-  if(serials.prefill)text+='\nSuggested serial: '+serials.prefill;
-  else if(serials.ambiguous)text+='\nMultiple labelled serials found. Choose the correct one.';
-  else if(!serials.candidates.length&&stage!=='equipment')text+='\nNo serial detected. Try a clearer view or enter manually.';
+  if(ocr.prefill)text+='\nSuggested serial: '+ocr.prefill+' — check every character.';
+  else if(ocr.ambiguous)text+='\nMultiple plausible readings. Select only the exact printed serial.';
+  else if(stage!=='equipment')text+=suggestions.length?'\nSelect a candidate only if it matches the printed serial.':'\nNo reliable serial reading. Move closer, avoid glare or use a clear photo.';
   if(ocrFailed)text+='\nPrinted-text recognition unavailable; barcode or manual entry still works.';
-  if(raw.trim())text+='\nRead text: '+raw.trim().slice(0,240);
-  text+='\nVerify the name, category and manufacturer serial before adding.';
   $('intakeResult').hidden=false;$('intakeResult').textContent=text;showDuplicateWarning();
 }
 $('intakeCapture').onclick=async()=>{
   if(intakeBusy||!intakeStream||me?.role!=='manager')return;
-  const c=frame($('intakeVideo'));if(!c){$('intakeGuide').textContent='Wait for the camera preview, then try again.';return}
+  const c=frame($('intakeVideo'),intakeStage==='serial'?2560:1600);if(!c){$('intakeGuide').textContent='Wait for the camera preview, then try again.';return}
   const token=intakeEpoch,stage=intakeStage;setIntakeBusy(true);
   $('intakeGuide').textContent=stage==='equipment'?'Recognizing the item on this phone…':'Reading manufacturer markings. Keep the item steady…';
   try{
     if(stage==='equipment'){
       const [result,blob]=await Promise.all([inspect(c),canvasBlob(c)]);
       if(token!==intakeEpoch||view!=='all'||me?.role!=='manager')return;
-      intakeFile=blob;applyIntake(result,'',[],false,'equipment');intakeStep('serial');
+      intakeFile=blob;applyIntake(result,{raw:'',candidates:[],prefill:null},[],false,'equipment');intakeStep('serial');
     }else{
-      const {raw,values,ocrFailed}=await readIntakeLabel(c);
+      const {ocr,values,ocrFailed}=await readIntakeLabel(c,{token});
       if(token!==intakeEpoch||view!=='all'||me?.role!=='manager')return;
-      applyIntake(null,raw,values,ocrFailed,'serial');
+      applyIntake(null,ocr,values,ocrFailed,'serial');
       // Keep the camera open so a poor serial read can be retried immediately.
-      $('intakeGuide').textContent=$('assetSerial').value?'Serial captured. Review the form below or scan again if needed.':'Choose a detected serial below, rescan the label or enter the serial manually.';
+      $('intakeGuide').textContent=$('assetSerial').value?'Serial suggested. Verify every character below.':'Review reliable candidates below, or retry with the serial centered in the box.';
       $('intakeStep3').className='current';$('intakeStep2').className='done';
     }
   }catch(e){if(token===intakeEpoch)$('intakeGuide').textContent='Scan unsuccessful. Try again or enter the fields manually.'}
@@ -276,11 +279,22 @@ $('intakePhoto').onchange=async()=>{
   const f=$('intakePhoto').files[0];if(!f||intakeBusy||teaching||me?.role!=='manager')return;
   stopIntake();const token=intakeEpoch;setIntakeBusy(true);$('intakeResult').hidden=false;$('intakeResult').textContent='Analyzing on this device…';
   try{
-    const c=await fileCanvas(f),[result,label]=await Promise.all([inspect(c),readIntakeLabel(c)]);
+    const c=await fileCanvas(f,2560),[result,label]=await Promise.all([inspect(c),readIntakeLabel(c,{photo:true,token})]);
     if(token!==intakeEpoch||view!=='all'||me?.role!=='manager')return;
-    intakeFile=f;applyIntake(result,label.raw,label.values,label.ocrFailed,'photo');
+    intakeFile=f;applyIntake(result,label.ocr,label.values,label.ocrFailed,'photo');
   }catch(e){if(token===intakeEpoch)$('intakeResult').textContent='Unable to analyze photo. '+e.message}
   finally{setIntakeBusy(false);$('intakePhoto').value=''}
+};
+$('intakeLabelPhoto').onchange=async()=>{
+  const f=$('intakeLabelPhoto').files[0];if(!f||intakeBusy||teaching||me?.role!=='manager')return;
+  stopIntake();const token=intakeEpoch;setIntakeBusy(true);
+  $('intakeResult').hidden=false;$('intakeResult').textContent='Reading serial photo on this device…';
+  try{
+    const c=await fileCanvas(f,2560),label=await readIntakeLabel(c,{photo:true,token});
+    if(token!==intakeEpoch||view!=='all'||me?.role!=='manager')return;
+    applyIntake(null,label.ocr,label.values,label.ocrFailed,'serial');
+  }catch(e){if(token===intakeEpoch)$('intakeResult').textContent='Unable to read the photo. Try again or enter the serial manually.'}
+  finally{setIntakeBusy(false);$('intakeLabelPhoto').value=''}
 };
 $('referencePhotos').onchange=()=>{
   referenceFiles=[...$('referencePhotos').files].slice(0,4);

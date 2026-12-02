@@ -23,7 +23,7 @@ const server=createServer((req,res)=>{
   page.on('pageerror',e=>console.error('Browser error:',e.message));
   await page.addInitScript(()=>{window.BarcodeDetector=class{async detect(){return [{rawValue:'012345678905'}]}}});
   await page.route('https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/+esm',async route=>{
-    await route.fulfill({status:200,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:"export async function createWorker(){return {recognize:async()=>({data:{text:'SONY\\nMODEL: ILCE-7RM4\\nS/N: 00001234'}}),terminate:async()=>{}}}"});
+    await route.fulfill({status:200,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:"export async function createWorker(){return {setParameters:async()=>{},recognize:async()=>({data:{text:'SONY\\nMODEL: ILCE-7RM4\\nS/N: 00001234'}}),terminate:async()=>{}}}"});
   });
   await page.route('**/api/**',async route=>{
     const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
