@@ -8,7 +8,7 @@ def api(path,method="GET",payload=None):
     try:
         with urllib.request.urlopen(req,timeout=30) as r: d=json.load(r)
     except urllib.error.HTTPError as e:
-        raise SystemExit(f"Cloudflare API {method} failed: HTTP {e.code}; refusing to modify domains.") from None
+        raise SystemExit(f"Cloudflare API {method} {path.split(chr(63))[0].replace(account, chr(42)*3)} failed: HTTP {e.code}; refusing to modify domains.") from None
     if not d.get("success"): raise SystemExit("Cloudflare API rejected request")
     return d
 def pages(path):
