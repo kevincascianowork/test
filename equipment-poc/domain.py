@@ -24,7 +24,7 @@ def pages(path):
         info=d.get("result_info",{})
         if page>=info.get("total_pages",1): return result
     raise SystemExit("Pagination limit; refusing to modify domains")
-host="equipment-demo.longislandphotoco.com"
+host="demo.longislandphotoco.com"
 zone="longislandphotoco.com"
 domains=api(f"/accounts/{account}/workers/domains")["result"]
 for d in domains:
