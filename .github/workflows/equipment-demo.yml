@@ -1,0 +1,44 @@
+name: Equipment demo deployment
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - equipment-poc/**
+      - .github/workflows/equipment-demo.yml
+permissions:
+  contents: read
+concurrency:
+  group: equipment-demo-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: equipment-poc
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate code
+        run: |
+          node --check worker.js
+          node --check public/app.js
+      - name: Require dedicated Cloudflare credentials
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Cloudflare API token and account ID must be configured as repository Actions secrets."
+            exit 1
+          fi
+      - name: Provision or locate isolated demo database
+        run: python3 provision.py
+      - name: Initialize demo database and deploy
+        run: |
+          npx --yes wrangler@4 d1 execute equipment-checkout-poc --remote --file=schema.sql
+          npx --yes wrangler@4 deploy
