@@ -15,9 +15,10 @@ function reset(error){worker?.terminate();worker=null;ready=false;failedUntil=Da
 export function warmSemantic(){
   if(ready)return Promise.resolve(true);
   if(Date.now()<failedUntil)return Promise.resolve(false);
-  if(!warming)warming=request({type:'warm'}).then(()=>{ready=true;return true}).catch(()=>{failedUntil=Date.now()+60000;return false}).finally(()=>warming=null);
+  if(!warming)warming=Promise.resolve().then(()=>request({type:'warm'})).then(()=>{ready=true;return true}).catch(e=>{console.warn('Equipment AI model initialization:',e.message);failedUntil=Date.now()+60000;return false}).finally(()=>warming=null);
   return warming;
 }
+export function semanticReady(){return ready}
 export async function semanticInspect(source){
   if(!ready){warmSemantic();return null;}
   if(busy)return null;

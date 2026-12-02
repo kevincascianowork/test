@@ -15,5 +15,5 @@ curl --fail --location --retry 3 --silent --show-error 'https://storage.googleap
 for model in "$dest"/*.tflite; do test "$(dd if="$model" bs=1 skip=4 count=4 2>/dev/null)" = TFL3; done
 if find "$dest" -type f -size +25M -print -quit | grep -q .; then echo 'Static asset exceeds Workers asset limit'; exit 1; fi
 # A text-only build generates semantic prompts; mobile downloads only image encoder.
-npm install --no-save --no-package-lock @huggingface/transformers@3.8.1
+npm install --no-save --no-package-lock --onnxruntime-node-install-cuda=skip @huggingface/transformers@3.8.1
 node build-semantic.mjs

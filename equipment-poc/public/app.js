@@ -1,6 +1,6 @@
 import {MODEL,embedding,classify,rankReferences,visualSuggestion,gearCategory,exactSerialMatches,printedModel} from './vision.js';
 import {scanSerialImage,warmOcr,liveOcr,liveEvidence} from './ocr.js';
-import {warmSemantic,semanticInspect} from './semantic.js';
+import {warmSemantic,semanticInspect,semanticReady} from './semantic.js';
 import {badgeModel} from './equipment-labels.js';
 const $=id=>document.getElementById(id);
 let assets=[],history=[],references=[],mode='checkout',view='scan',stream=null,working=false,me=null;
@@ -92,6 +92,10 @@ async function fileCanvas(file,limit=1800){
     c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c;
   }finally{URL.revokeObjectURL(url)}
 }
+async function configureCamera(media){
+  const track=media.getVideoTracks()[0],caps=track?.getCapabilities?.();
+  if(caps?.focusMode?.includes('continuous')){try{await track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch{}}
+}
 function stop(){
   epoch++;clearTimeout(liveTimer);liveTimer=null;liveReads=[];liveIteration=0;
   $('scanScreen').classList.remove('camera-open');
@@ -105,7 +109,7 @@ $('camera').onclick=async()=>{
   try{
     const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}},audio:false});
     if(token!==epoch||view!=='scan'){next.getTracks().forEach(t=>t.stop());return}
-    stream=next;lastVisual=null;lastVisionTime=0;$('video').srcObject=stream;$('cameraFrame').hidden=false;$('captureActions').hidden=false;$('camera').hidden=true;await $('video').play();
+    stream=next;configureCamera(next);lastVisual=null;lastVisionTime=0;$('video').srcObject=stream;$('cameraFrame').hidden=false;$('captureActions').hidden=false;$('camera').hidden=true;await $('video').play();
     $('scanScreen').classList.add('camera-open');
     $('cameraFrame').scrollIntoView({block:'center',behavior:'smooth'});
     showVision('Looking for equipment','Point at your gear or bring the printed serial into the center.');
@@ -120,7 +124,7 @@ async function inspect(c){
   if(!suggestion?.name){
     const domain=await semanticInspect(c);
     if(domain)labels=[{label:domain.category,score:domain.score,domain:true}];
-    else try{
+    else if(!semanticReady())try{
       // The legacy classifier is only a temporary fallback while the dedicated
       // visual language model initializes. NEVER surface an unrelated guess.
       const guesses=await classify(c);
@@ -252,7 +256,7 @@ async function startIntakeCamera(){
   try{
     const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}},audio:false});
     if(token!==intakeEpoch||view!=='all'||me?.role!=='manager'){next.getTracks().forEach(t=>t.stop());return}
-    intakeStream=next;$('intakeVideo').srcObject=next;$('intakeCameraPanel').hidden=false;$('intakeCamera').hidden=true;intakeStep('equipment');await $('intakeVideo').play();
+    intakeStream=next;configureCamera(next);$('intakeVideo').srcObject=next;$('intakeCameraPanel').hidden=false;$('intakeCamera').hidden=true;intakeStep('equipment');await $('intakeVideo').play();
     $('addStatus').textContent='';$('listScreen').classList.add('intake-open');$('intakeCameraPanel').scrollIntoView({block:'start',behavior:'smooth'});warmOcr();warmSemantic();intakeTimer=setTimeout(()=>autoIntake(token),500);
   }catch(e){if(token===intakeEpoch){stopIntake();$('addStatus').textContent='Camera unavailable. Use Identify from photo or enter details manually.'}}
   finally{intakeOpening=false;$('intakeCamera').disabled=false}
