@@ -1,4 +1,4 @@
-const accounts={manager:{role:'manager',salt:'2ec6d3ba8a943447a302a66bd51fb58e',hash:'9b524ec9b899c1cb444f29976e8e9a1743caf0c95869986b374932a8f5f33ba4'},member:{role:'member',salt:'d95a3b4ff36f33db727e1999faf75756',hash:'7b6da530528658e092a5fe2078e147ffeda28fef8687d49c02b9c432006a79de'}};
+const accounts={manager:{role:'manager',salt:'2ec6d3ba8a943447a302a66bd51fb58e',hash:'a9d15f54286d7bb84487b44fd2c4adeb5f3b1065fccc09de33e93fdd36306ef1'},member:{role:'member',salt:'d95a3b4ff36f33db727e1999faf75756',hash:'c9f1feab7bc8ff77af5161d22a2991da47d82a087ce89a02dd000dc4d588c93e'}};
 const enc=new TextEncoder(),hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join(''),bytes=s=>Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
 const digest=async s=>hex(await crypto.subtle.digest('SHA-256',enc.encode(s)));
 const json=(body,status=200,headers={})=>Response.json(body,{status,headers:{'Cache-Control':'no-store',...headers}});
