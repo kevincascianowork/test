@@ -30,3 +30,12 @@ test('visual references require authentication and manager-only writes; no photo
  const inv=await (await request('/api/inventory','member')).json();
  assert.equal(inv.assets.length,1);assert.equal(inv.assets[0].holder,null);assert.equal(inv.history.length,0);
 });
+
+test('only managers may add assets; duplicate model+serial is rejected case-insensitively',async()=>{
+ const body={name:'Local test lens',serial:'000987',category:'Lens'};
+ assert.equal((await request('/api/assets','member',body)).status,403);
+ assert.equal((await request('/api/assets','manager',body)).status,201);
+ assert.equal((await request('/api/assets','manager',{...body,name:'LOCAL TEST LENS'})).status,409);
+ // The same serial on another model remains legitimate.
+ assert.equal((await request('/api/assets','manager',{...body,name:'Different local model'})).status,201);
+});

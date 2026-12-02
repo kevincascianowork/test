@@ -42,7 +42,7 @@ export default {async fetch(req,env){
  if(me.role!=='manager')return json({error:'Manager access required'},403);
  const {name,serial,category}=await req.json();
  if(typeof name!=='string'||name.trim().length<2||name.length>80||typeof serial!=='string'||!/^[A-Z0-9][A-Z0-9 ._\/-]{0,63}$/.test(serial)||!['Camera','Lens','Audio','Lighting','Support','Computer','Other'].includes(category))return json({error:'Enter a valid equipment name, serial and category.'},400);
- const id=crypto.randomUUID(),result=await db.prepare('INSERT INTO live_assets(id,name,serial,category) SELECT ?,?,?,? WHERE (SELECT count(*) FROM live_assets)<1000 ON CONFLICT(name,serial) DO NOTHING').bind(id,name.trim(),serial,category).run();
+ const id=crypto.randomUUID(),result=await db.prepare('INSERT INTO live_assets(id,name,serial,category) SELECT ?,?,?,? WHERE (SELECT count(*) FROM live_assets)<1000 AND NOT EXISTS(SELECT 1 FROM live_assets WHERE serial=? AND name=? COLLATE NOCASE) ON CONFLICT(name,serial) DO NOTHING').bind(id,name.trim(),serial,category,serial,name.trim()).run();
  if(!result.meta.changes)return json({error:'Asset already exists or inventory limit reached.'},409);return json({ok:true,id},201);
  }
  if(req.method==='POST'&&u.pathname==='/api/transaction'){

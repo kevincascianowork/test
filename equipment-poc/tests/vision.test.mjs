@@ -40,3 +40,22 @@ test('UI bindings refer to existing controls',()=>{
  const ids=new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));
  for(const [,id] of app.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.has(id),'Missing control: '+id);
 });
+
+test('manager intake does not mistake a product barcode for a serial',async()=>{
+ const {intakeSerials}=await import('../public/vision.js');
+ const r=intakeSerials('MODEL ILCE-7RM4\nS/N: 00001234',['012345678905']);
+ assert.equal(r.prefill,'00001234');
+ assert.ok(r.candidates.some(x=>x.value==='012345678905'&&x.source.startsWith('Barcode')));
+ const UPC=intakeSerials('',['012345678905']);
+ assert.equal(UPC.prefill,null);assert.equal(UPC.candidates[0].value,'012345678905');
+ const multi=intakeSerials('S/N: 000123\nSerial Number: 000124');
+ assert.equal(multi.prefill,null);assert.equal(multi.ambiguous,true);
+ assert.equal(intakeSerials('AB.42/01').prefill,null);
+});
+test('printed model suggestion preserves actual markings without inventing a brand',async()=>{
+ const {printedModel}=await import('../public/vision.js');
+ assert.equal(printedModel('SONY\nMODEL: ILCE-7RM4\nSERIAL: 00001234'),'SONY ILCE-7RM4');
+ assert.equal(printedModel('Model No. Z8'),'Z8');
+ assert.equal(printedModel('Camera lens 35mm'),'');
+ assert.equal(printedModel('MODEL A123\nMODEL B456'),'');
+});

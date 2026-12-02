@@ -1,7 +1,8 @@
-import {MODEL,embedding,classify,rankReferences,visualSuggestion,gearCategory,serialCandidates,exactSerialMatches} from './vision.js';
+import {MODEL,embedding,classify,rankReferences,visualSuggestion,gearCategory,serialCandidates,exactSerialMatches,intakeSerials,printedModel} from './vision.js';
 const $=id=>document.getElementById(id);
 let assets=[],history=[],references=[],mode='checkout',view='scan',stream=null,working=false,me=null;
 let epoch=0,liveTimer=null,liveBusy=false,referenceFiles=[],intakeFile=null,intakeBusy=false,teaching=false,referenceError='';
+let intakeStream=null,intakeEpoch=0,intakeStage='equipment',intakeOpening=false;
 const actor=()=>me?.username||'';
 const status=t=>$('status').textContent=t;
 const normalize=s=>String(s??'').trim().toUpperCase();
@@ -16,13 +17,13 @@ async function loadReferences(){
 }
 async function refresh(){
   try{const r=await fetch('/api/inventory',{cache:'no-store'});
-    if(r.status===401){stop();me=null;assets=[];references=[];history=[];$('app').hidden=true;$('login').hidden=false;return;}
+    if(r.status===401){stop();stopIntake();me=null;assets=[];references=[];history=[];$('app').hidden=true;$('login').hidden=false;return;}
     if(!r.ok)throw Error('Inventory unavailable');
     const d=await r.json();assets=d.assets;history=d.history;render();
   }catch(e){status(e.message)}
 }
 function render(){
-  $('admin').hidden=view!=='all'||me?.role!=='manager';
+  $('admin').hidden=view!=='all'||me?.role!=='manager';$('addShortcut').hidden=me?.role!=='manager';
   $('available').textContent=assets.filter(a=>!a.holder).length;$('mine').textContent=assets.filter(a=>a.holder===actor()).length;$('issued').textContent=assets.filter(a=>a.holder).length;
   const list=$('list');list.replaceChildren();$('viewTitle').textContent=view==='history'?'Transaction history':view==='mine'?'My equipment':'Inventory';
   const q=normalize($('search').value),items=view==='history'?history:assets.filter(a=>view!=='mine'||a.holder===actor());
@@ -39,6 +40,7 @@ function render(){
     row.append(left,right);list.append(row);
   }
   if(!list.children.length)list.append(el('p','No matching records.'));
+  showDuplicateWarning();
 }
 function lookup(value){
   $('matches').replaceChildren();const serial=normalize(value);$('serial').value=serial;
@@ -63,13 +65,15 @@ function setMode(m){mode=m;$('out').setAttribute('aria-pressed',m==='checkout');
 $('out').onclick=()=>setMode('checkout');$('in').onclick=()=>setMode('return');
 const manualLookup=()=>{if(working)return;stop();$('visionResult').hidden=true;lookup($('serial').value)};
 $('find').onclick=manualLookup;$('serial').onkeydown=e=>{if(e.key==='Enter')manualLookup()};$('search').oninput=render;
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
-  view=b.dataset.view;document.querySelectorAll('nav button').forEach(n=>n.setAttribute('aria-pressed',n===b));$('scanScreen').hidden=view!=='scan';$('listScreen').hidden=view==='scan';
-  $('pageTitle').textContent={scan:'Scan',all:'Inventory',mine:'My Gear',history:'History'}[view];if(view!=='scan')stop();$('search').value='';render();window.scrollTo(0,0);
-});
+function navigate(next){
+  view=next;document.querySelectorAll('nav button').forEach(n=>n.setAttribute('aria-pressed',n.dataset.view===view));$('scanScreen').hidden=view!=='scan';$('listScreen').hidden=view==='scan';
+  $('pageTitle').textContent={scan:'Scan',all:'Inventory',mine:'My Gear',history:'History'}[view];if(view!=='scan')stop();if(view!=='all')stopIntake();$('search').value='';render();window.scrollTo(0,0);
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>navigate(b.dataset.view));
+$('addShortcut').onclick=()=>{if(me?.role==='manager'){navigate('all');startIntakeCamera()}};
 function showVision(title,detail){$('visionResult').hidden=false;$('visionTitle').textContent=title;$('visionDetail').textContent=detail}
-function frame(){
-  const v=$('video');if(!v.videoWidth)return null;
+function frame(v=$('video')){
+  if(!v.videoWidth)return null;
   const c=document.createElement('canvas');const scale=Math.min(1,1600/Math.max(v.videoWidth,v.videoHeight));c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c;
 }
 async function fileCanvas(file){
@@ -84,7 +88,7 @@ function stop(){
   stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('cameraFrame').hidden=true;$('captureActions').hidden=true;$('camera').hidden=false;
 }
 $('stop').onclick=()=>{stop();status('Camera closed. You can enter a serial manually.')};
-window.addEventListener('pagehide',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+window.addEventListener('pagehide',()=>{stop();stopIntake()});document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();stopIntake()}});
 $('camera').onclick=async()=>{
   if(working||stream)return;stop();const token=epoch;$('matches').replaceChildren();$('serial').value='';$('camera').disabled=true;
   showVision('Starting AI vision','The first scan loads the local AI models. No camera image is uploaded.');
@@ -175,41 +179,128 @@ function chooseReferences(a){
     finally{teaching=false;await loadReferences();render()}
   };input.click();
 }
-$('intakePhoto').onchange=async()=>{
-  const f=$('intakePhoto').files[0];if(!f||intakeBusy)return;intakeBusy=true;intakeFile=null;$('intakeResult').hidden=false;$('intakeResult').textContent='Analyzing on this device…';
-  const save=$('addForm').querySelector('button[type=submit]');save.disabled=true;
+function showDuplicateWarning(){
+  const serial=normalize($('assetSerial').value),name=normalize($('assetName').value);
+  const existing=serial?assets.filter(a=>normalize(a.serial)===serial):[];
+  $('duplicateWarning').hidden=!existing.length;
+  $('duplicateWarning').textContent=existing.length?(existing.some(a=>normalize(a.name)===name)?'This model and serial already exist. It cannot be added twice.':'This serial is already registered to '+existing.map(a=>a.name).join(', ')+'. Verify that this is a different model.'):'';
+}
+$('assetSerial').oninput=showDuplicateWarning;$('assetName').oninput=showDuplicateWarning;
+function intakeStep(next){
+  intakeStage=next;
+  const order=['equipment','serial','review'],active=order.indexOf(next);
+  for(let i=0;i<3;i++)$('intakeStep'+(i+1)).className=i===active?'current':i<active?'done':'';
+  $('intakeCapture').textContent=next==='equipment'?'Capture equipment':'Read serial / barcode';
+  $('intakeSkip').textContent=next==='equipment'?'Skip to serial label':'Back: capture equipment';
+  $('intakeSkip').hidden=next==='review';
+  $('intakeGuide').textContent=next==='equipment'?'Center the complete item. Capture a clear view for AI recognition.':next==='serial'?'Move close to the manufacturer serial or barcode. Keep the text sharp and well lit.':'Review the equipment details below, then save.';
+}
+function stopIntake(){
+  intakeEpoch++;intakeStream?.getTracks().forEach(t=>t.stop());intakeStream=null;
+  $('intakeVideo').srcObject=null;$('intakeCameraPanel').hidden=true;$('intakeCamera').hidden=false;
+}
+function setIntakeBusy(b){
+  intakeBusy=b;$('intakeCapture').disabled=b;$('intakeSkip').disabled=b;$('intakePhoto').disabled=b;
+  $('addForm').querySelector('button[type=submit]').disabled=b||teaching;
+}
+async function startIntakeCamera(){
+  if(me?.role!=='manager'||view!=='all'||intakeBusy||intakeOpening||teaching||intakeStream)return;
+  stop();stopIntake();const token=intakeEpoch;intakeOpening=true;$('intakeCamera').disabled=true;$('scanNext').hidden=true;
+  $('addStatus').textContent='Opening rear camera…';
   try{
-    const c=await fileCanvas(f);await loadReferences();const result=await inspect(c),[title,detail]=describeVision(result);
-    let raw='',values=[];try{values=await barcodeValues(c);raw=await textRecognition(c)}catch{}
-    if(me?.role!=='manager')return;
-    const label=result.labels[0]?.label||'',category=result.suggestion?.category||gearCategory(label),serials=serialCandidates(raw);
-    if(result.suggestion?.name&&!$('assetName').value)$('assetName').value=result.suggestion.name;
-    if(category)$('assetCategory').value=category;
-    if(serials.length===1&&!$('assetSerial').value)$('assetSerial').value=serials[0];
-    intakeFile=f;
-    $('intakeResult').textContent=title+'\n'+detail+(serials.length===1?'\nSuggested serial: '+serials[0]:'')+(values.length?'\nBarcode read: '+values.slice(0,3).join(', ')+' (verify it is the serial).':'')+(raw.trim()?'\nPrinted text: '+raw.trim().slice(0,240):'')+'\nVerify all fields before saving. This photo will teach AI.';
-  }catch(e){$('intakeResult').textContent='Unable to analyze photo. '+e.message}
-  finally{intakeBusy=false;save.disabled=false;$('intakePhoto').value=''}
+    const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    if(token!==intakeEpoch||view!=='all'||me?.role!=='manager'){next.getTracks().forEach(t=>t.stop());return}
+    intakeStream=next;$('intakeVideo').srcObject=next;$('intakeCameraPanel').hidden=false;$('intakeCamera').hidden=true;intakeStep('equipment');await $('intakeVideo').play();
+    $('addStatus').textContent='';
+  }catch(e){if(token===intakeEpoch){stopIntake();$('addStatus').textContent='Camera unavailable. Use Identify from photo or enter details manually.'}}
+  finally{intakeOpening=false;$('intakeCamera').disabled=false}
+}
+$('intakeCamera').onclick=startIntakeCamera;$('scanNext').onclick=startIntakeCamera;
+$('intakeClose').onclick=()=>{stopIntake();$('addStatus').textContent='Camera closed. You can review the scanned details or enter them manually.'};
+$('intakeSkip').onclick=()=>{if(!intakeBusy)intakeStep(intakeStage==='equipment'?'serial':'equipment')};
+function canvasBlob(c){return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Could not capture reference image')),'image/jpeg',.85))}
+async function readIntakeLabel(c){
+  // Barcode and printed text are independent. If one fails we still keep the other.
+  const [bar,ocr]=await Promise.allSettled([barcodeValues(c),textRecognition(c)]);
+  return {values:bar.status==='fulfilled'?bar.value:[],raw:ocr.status==='fulfilled'?ocr.value:'',ocrFailed:ocr.status==='rejected'};
+}
+function applyIntake(result,raw,values,ocrFailed,stage){
+  const serials=intakeSerials(raw,values),model=printedModel(raw),name=$('assetName'),serial=$('assetSerial'),category=$('assetCategory');
+  const visualName=result?.suggestion?.name||'',label=result?.labels?.[0]?.label||'',cat=result?.suggestion?.category||gearCategory(label);
+  // Never replace a manager's typed/previously confirmed data silently.
+  if(!name.value&&(visualName||model))name.value=visualName||model;
+  if(cat&&category.value==='Other')category.value=cat;
+  if(serials.prefill&&!serial.value)serial.value=serials.prefill;
+  const choices=$('intakeChoices');choices.replaceChildren();
+  const names=[...new Set([visualName,model].filter(Boolean))];
+  for(const n of names)if(normalize(n)!==normalize(name.value)){
+    const b=el('button','Use model: '+n);b.type='button';b.onclick=()=>{name.value=n;showDuplicateWarning()};choices.append(b);
+  }
+  for(const item of serials.candidates){
+    const b=el('button','Use serial: '+item.value+' · '+item.source);b.type='button';b.onclick=()=>{serial.value=item.value;showDuplicateWarning()};choices.append(b);
+  }
+  choices.hidden=!choices.children.length;
+  let text=stage==='equipment'?'Equipment captured.':'Serial label scanned.';
+  if(result){const [title]=describeVision(result);text+='\nAI: '+title;}
+  if(model)text+='\nPrinted model: '+model;
+  if(serials.prefill)text+='\nSuggested serial: '+serials.prefill;
+  else if(serials.ambiguous)text+='\nMultiple labelled serials found. Choose the correct one.';
+  else if(!serials.candidates.length&&stage!=='equipment')text+='\nNo serial detected. Try a clearer view or enter manually.';
+  if(ocrFailed)text+='\nPrinted-text recognition unavailable; barcode or manual entry still works.';
+  if(raw.trim())text+='\nRead text: '+raw.trim().slice(0,240);
+  text+='\nVerify the name, category and manufacturer serial before adding.';
+  $('intakeResult').hidden=false;$('intakeResult').textContent=text;showDuplicateWarning();
+}
+$('intakeCapture').onclick=async()=>{
+  if(intakeBusy||!intakeStream||me?.role!=='manager')return;
+  const c=frame($('intakeVideo'));if(!c){$('intakeGuide').textContent='Wait for the camera preview, then try again.';return}
+  const token=intakeEpoch,stage=intakeStage;setIntakeBusy(true);
+  $('intakeGuide').textContent=stage==='equipment'?'Recognizing the item on this phone…':'Reading manufacturer markings. Keep the item steady…';
+  try{
+    if(stage==='equipment'){
+      const [result,blob]=await Promise.all([inspect(c),canvasBlob(c)]);
+      if(token!==intakeEpoch||view!=='all'||me?.role!=='manager')return;
+      intakeFile=blob;applyIntake(result,'',[],false,'equipment');intakeStep('serial');
+    }else{
+      const {raw,values,ocrFailed}=await readIntakeLabel(c);
+      if(token!==intakeEpoch||view!=='all'||me?.role!=='manager')return;
+      applyIntake(null,raw,values,ocrFailed,'serial');
+      // Keep the camera open so a poor serial read can be retried immediately.
+      $('intakeGuide').textContent=$('assetSerial').value?'Serial captured. Review the form below or scan again if needed.':'Choose a detected serial below, rescan the label or enter the serial manually.';
+      $('intakeStep3').className='current';$('intakeStep2').className='done';
+    }
+  }catch(e){if(token===intakeEpoch)$('intakeGuide').textContent='Scan unsuccessful. Try again or enter the fields manually.'}
+  finally{setIntakeBusy(false)}
+};
+$('intakePhoto').onchange=async()=>{
+  const f=$('intakePhoto').files[0];if(!f||intakeBusy||teaching||me?.role!=='manager')return;
+  stopIntake();const token=intakeEpoch;setIntakeBusy(true);$('intakeResult').hidden=false;$('intakeResult').textContent='Analyzing on this device…';
+  try{
+    const c=await fileCanvas(f),[result,label]=await Promise.all([inspect(c),readIntakeLabel(c)]);
+    if(token!==intakeEpoch||view!=='all'||me?.role!=='manager')return;
+    intakeFile=f;applyIntake(result,label.raw,label.values,label.ocrFailed,'photo');
+  }catch(e){if(token===intakeEpoch)$('intakeResult').textContent='Unable to analyze photo. '+e.message}
+  finally{setIntakeBusy(false);$('intakePhoto').value=''}
 };
 $('referencePhotos').onchange=()=>{
   referenceFiles=[...$('referencePhotos').files].slice(0,4);
   $('referenceStatus').textContent=referenceFiles.length?referenceFiles.length+' photo(s) selected. Add equipment to save visual references.':'Up to 4 photos from different angles. Only visual feature vectors are saved.';
 };
 $('addForm').onsubmit=async(e)=>{
-  e.preventDefault();if(intakeBusy||teaching)return;const b=e.submitter;b.disabled=true;teaching=true;
+  e.preventDefault();if(intakeBusy||teaching||me?.role!=='manager')return;const b=e.submitter;b.disabled=true;teaching=true;stopIntake();$('scanNext').hidden=true;
   try{
     const d=await api('/api/assets',{name:$('assetName').value.trim(),serial:normalize($('assetSerial').value),category:$('assetCategory').value});
     const files=[...referenceFiles];if(intakeFile&&!files.includes(intakeFile))files.unshift(intakeFile);
-    $('addForm').reset();$('intakeResult').hidden=true;referenceFiles=[];intakeFile=null;$('referenceStatus').textContent='Up to 4 photos from different angles. Only visual feature vectors are saved.';
+    $('addForm').reset();$('intakeResult').hidden=true;$('intakeChoices').hidden=true;$('intakeChoices').replaceChildren();$('duplicateWarning').hidden=true;referenceFiles=[];intakeFile=null;$('referenceStatus').textContent='Up to 4 photos from different angles. Only visual feature vectors are saved.';
     $('addStatus').textContent='Equipment added.';
     if(files.length){
       try{const n=await teach(d.id,files,t=>$('addStatus').textContent='Equipment added. '+t);$('addStatus').textContent='Equipment added with '+n+' AI reference photo(s).'}
       catch(e){$('addStatus').textContent='Equipment added; AI teaching was incomplete. Use Teach AI on the inventory item. '+e.message}
     }
-    await loadReferences();await refresh();
+    await loadReferences();await refresh();$('scanNext').hidden=false;
   }catch(e){$('addStatus').textContent=e.message}finally{teaching=false;b.disabled=false;render()}
 };
 async function enter(){try{me=await api('/api/me');$('accountLabel').textContent=me.role==='manager'?'Manager account':'Member account';$('login').hidden=true;$('app').hidden=false;await loadReferences();await refresh()}catch{$('login').hidden=false;$('app').hidden=true}}
 $('loginForm').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{await api('/api/login',{username:$('username').value.trim().toLowerCase(),password:$('password').value});$('password').value='';$('loginStatus').textContent='';await enter()}catch(e){$('loginStatus').textContent=e.message}finally{b.disabled=false}};
-$('logout').onclick=async()=>{try{await fetch('/api/logout',{method:'POST'})}finally{stop();location.reload()}};
+$('logout').onclick=async()=>{try{await fetch('/api/logout',{method:'POST'})}finally{stop();stopIntake();location.reload()}};
 enter();setInterval(()=>{if(me)refresh()},15000);

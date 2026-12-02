@@ -85,3 +85,32 @@ export function exactSerialMatches(assets,values,text=''){
   const labelled=new Set(serialCandidates(text));
   return assets.filter(a=>{const s=norm(a.serial);return valuesSet.has(s)||labelled.has(s)||tokens.has(s)});
 }
+
+// Intake must not silently confuse UPC/GTIN barcodes with manufacturer serials.
+// Explicitly labelled serials can prefill; other decoded values are selectable suggestions.
+export function intakeSerials(raw,barcodes=[]){
+  const clean=s=>String(s??'').trim().toUpperCase();
+  const valid=s=>/^[A-Z0-9][A-Z0-9 ._/-]{0,63}$/.test(s)&&/\d/.test(s);
+  const labelled=serialCandidates(raw);
+  const suggested=new Map();
+  const add=(value,source)=>{value=clean(value);if(valid(value)&&!suggested.has(value))suggested.set(value,{value,source})};
+  labelled.forEach(s=>add(s,'Labelled serial'));
+  barcodes.forEach(s=>add(s,'Barcode — verify this is the serial'));
+  // Unlabelled OCR tokens are not auto-filled, but useful for engraved serials.
+  for(const token of String(raw||'').toUpperCase().match(/[A-Z0-9][A-Z0-9._/-]{3,63}/g)||[]){
+    if(/\d/.test(token))add(token,'Printed text — verify');
+  }
+  return {prefill:labelled.length===1?labelled[0]:null,candidates:[...suggested.values()].slice(0,8),ambiguous:labelled.length>1};
+}
+export function printedModel(raw){
+  const lines=String(raw||'').split(/\r?\n/),models=new Set();
+  for(const line of lines){
+    const m=line.match(/\bMODEL(?:\s+(?:NO\.?|NUMBER))?\s*[:#]?\s*([A-Z0-9][A-Z0-9._/-]{1,31}(?:\s+[A-Z0-9][A-Z0-9._/-]{0,15})?)/i);
+    if(m){let val=m[1].trim().replace(/\s+(?:S\/N|SERIAL|SN|INPUT|MADE|FCC)$/i,'');if(/\d/.test(val))models.add(val)}
+  }
+  if(models.size!==1)return '';
+  // Prefix only a brand actually present in OCR text; do not invent a manufacturer.
+  const brands=String(raw).match(/\b(?:SONY|NIKON|CANON|FUJIFILM|PANASONIC|OLYMPUS|TAMRON|SIGMA|GODOX|APUTURE|SENNHEISER|SHURE|RODE|DJI|MANFROTTO|ZOOM|BLACKMAGIC)\b/gi)||[];
+  const uniques=[...new Set(brands.map(s=>s.toUpperCase()))],model=[...models][0];
+  return uniques.length===1&&!model.toUpperCase().startsWith(uniques[0])?uniques[0]+' '+model:model;
+}
