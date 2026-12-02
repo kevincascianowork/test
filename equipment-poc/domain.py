@@ -19,33 +19,28 @@ def pages(path):
         info=d.get("result_info",{})
         if page>=info.get("total_pages",1): return result
     raise SystemExit("Pagination limit; refusing to modify domains")
+host="equipment-demo.longislandphotoco.com"
+zone="longislandphotoco.com"
 domains=api(f"/accounts/{account}/workers/domains")["result"]
-existing=[x for x in domains if x.get("service")==service]
-if existing:
-    print("Existing prototype domain: https://"+existing[0]["hostname"])
-    raise SystemExit(0)
-zones=pages("/zones?"+urllib.parse.urlencode({"account.id":account,"status":"active"}))
-candidates=[]
-for z in zones:
-    name=z["name"]
-    if any(x in name.lower() for x in ("easternlight","longislandphoto","kevincasciano","landsystems")): continue
-    zid=z["id"]
-    try:
-        records=pages(f"/zones/{zid}/dns_records")
-        routes=api(f"/zones/{zid}/workers/routes")["result"]
-    except SystemExit as e:
-        if "HTTP 403" not in str(e): raise
-        print("Skipping a zone without sufficient DNS/route read permission.")
-        continue
-    if routes or any(d.get("zone_id")==zid for d in domains): continue
-    if any(r["type"] in ("A","AAAA","CNAME","HTTPS","SVCB") for r in records): continue
-    host="equipment-demo."+name
-    if any(r.get("name") in (host,"*."+name) for r in records): continue
-    candidates.append((len(records),name,zid,host))
-if not candidates:
-    print("No clearly unused active zone found. Existing sites and DNS have not been modified.")
-    raise SystemExit(0)
-_,name,zid,host=sorted(candidates)[0]
+for d in domains:
+    if d.get("hostname")==host:
+        if d.get("service")==service:
+            print("Existing prototype domain: https://"+host)
+            raise SystemExit(0)
+        raise SystemExit("Requested hostname already belongs to another Worker; no changes made")
+zones=pages("/zones?"+urllib.parse.urlencode({"account.id":account,"status":"active","name":zone}))
+matches=[z for z in zones if z["name"]==zone]
+if len(matches)!=1: raise SystemExit("Requested zone not accessible")
+zid=matches[0]["id"]
+records=pages(f"/zones/{zid}/dns_records")
+if any(r.get("name") in (host,"*."+zone) for r in records):
+    raise SystemExit("Existing hostname or wildcard DNS record detected; no changes made")
+routes=api(f"/zones/{zid}/workers/routes")["result"]
+import fnmatch
+for r in routes:
+    p=r.get("pattern","").split("://")[-1].split("/")[0]
+    if fnmatch.fnmatch(host,p):
+        raise SystemExit("Existing Worker route overlaps requested hostname; no changes made")
 result=api(f"/accounts/{account}/workers/domains","PUT",{"hostname":host,"service":service,"zone_id":zid,"environment":"production"})["result"]
 if result.get("hostname")!=host or result.get("service")!=service: raise SystemExit("Unexpected custom domain response")
 print("Prototype domain attached: https://"+host)
