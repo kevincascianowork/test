@@ -30,8 +30,13 @@ for z in zones:
     name=z["name"]
     if any(x in name.lower() for x in ("easternlight","longislandphoto","kevincasciano","landsystems")): continue
     zid=z["id"]
-    records=pages(f"/zones/{zid}/dns_records")
-    routes=api(f"/zones/{zid}/workers/routes")["result"]
+    try:
+        records=pages(f"/zones/{zid}/dns_records")
+        routes=api(f"/zones/{zid}/workers/routes")["result"]
+    except SystemExit as e:
+        if "HTTP 403" not in str(e): raise
+        print("Skipping a zone without sufficient DNS/route read permission.")
+        continue
     if routes or any(d.get("zone_id")==zid for d in domains): continue
     if any(r["type"] in ("A","AAAA","CNAME","HTTPS","SVCB") for r in records): continue
     host="equipment-demo."+name
