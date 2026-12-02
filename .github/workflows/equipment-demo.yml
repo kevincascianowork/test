@@ -42,6 +42,10 @@ jobs:
         run: python3 provision.py
       - name: Prepare pinned on-device vision models
         run: bash prepare-vision.sh
+      - name: Smoke test actual AI inference in Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/vision-smoke" --no-save --ignore-scripts playwright@1.55.0
+          NODE_PATH="$RUNNER_TEMP/vision-smoke/node_modules" node tests/inference.cjs
       - name: Initialize demo database and deploy
         run: |
           npx --yes wrangler@4 d1 execute equipment-checkout-poc --remote --file=schema.sql
