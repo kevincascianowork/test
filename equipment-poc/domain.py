@@ -48,7 +48,7 @@ except SystemExit as e:
     if len(ns)<2: raise SystemExit("Unable to verify authoritative DNS; no changes made")
     for server in ns:
         answer=subprocess.check_output(["dig","@"+server,host,"A","+norecurse","+time=5","+tries=1"],text=True,timeout=15)
-        if "status: NXDOMAIN" not in answer or not re.search(r"flags:[^;]*\\baa\\b",answer):
+        if "status: NXDOMAIN" not in answer or not any("aa" in line.split(";")[0].split() for line in answer.splitlines() if "flags:" in line):
             raise SystemExit("Hostname is not authoritatively NXDOMAIN; no changes made")
     print("Authoritative public DNS confirms requested hostname does not exist.")
 else:
