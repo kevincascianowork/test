@@ -1,0 +1,23 @@
+name: Attach unused prototype domain
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/equipment-domain.yml
+permissions:
+  contents: read
+concurrency:
+  group: equipment-demo-domain
+  cancel-in-progress: false
+jobs:
+  domain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect zones and attach only an unused hostname
+        run: python3 equipment-poc/domain.py
