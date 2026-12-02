@@ -30,6 +30,8 @@ jobs:
         run: |
           node --check worker.js
           node --check public/app.js
+          node --check public/vision.js
+          node --test tests/*.test.mjs
       - name: Require dedicated Cloudflare credentials
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
@@ -38,7 +40,10 @@ jobs:
           fi
       - name: Provision or locate isolated demo database
         run: python3 provision.py
+      - name: Prepare pinned on-device vision models
+        run: bash prepare-vision.sh
       - name: Initialize demo database and deploy
         run: |
           npx --yes wrangler@4 d1 execute equipment-checkout-poc --remote --file=schema.sql
           npx --yes wrangler@4 deploy
+

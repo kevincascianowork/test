@@ -11,3 +11,12 @@ CREATE TRIGGER IF NOT EXISTS live_events_no_update BEFORE UPDATE ON live_events 
 CREATE TRIGGER IF NOT EXISTS live_events_no_delete BEFORE DELETE ON live_events BEGIN SELECT RAISE(ABORT,'History is immutable'); END;
 CREATE TABLE IF NOT EXISTS live_sessions(token_hash TEXT PRIMARY KEY, username TEXT NOT NULL, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS login_attempts(ip_hash TEXT PRIMARY KEY, count INTEGER NOT NULL, window INTEGER NOT NULL);
+
+CREATE TABLE IF NOT EXISTS live_vision_refs (
+ id TEXT PRIMARY KEY,
+ asset_id TEXT NOT NULL REFERENCES live_assets(id),
+ model TEXT NOT NULL,
+ vector TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS live_vision_asset_idx ON live_vision_refs(asset_id);

@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {MODEL,cosine,rankReferences,visualSuggestion,gearCategory,serialCandidates,exactSerialMatches} from '../public/vision.js';
+const assets=[
+ {id:'a',name:'Camera Model A',category:'Camera',serial:'000123'},
+ {id:'b',name:'Camera Model A',category:'Camera',serial:'000124'},
+ {id:'c',name:'Camera Model B',category:'Camera',serial:'000123'},
+ {id:'d',name:'Lens',category:'Lens',serial:'AB.42/01'},
+];
+test('visual score is not an individual asset selector',()=>{
+ const rs=[{asset_id:'a',model:MODEL,vector:[1,0]},{asset_id:'b',model:MODEL,vector:[1,0]},{asset_id:'c',model:MODEL,vector:[0,1]}];
+ const ranked=rankReferences([1,0],rs,assets);
+ assert.equal(ranked.length,2);assert.equal(visualSuggestion(ranked).name,'Camera Model A');assert.equal(visualSuggestion(ranked).id,undefined);
+});
+test('similar models and unknown items are rejected as exact visual matches',()=>{
+ assert.equal(visualSuggestion([{name:'A',score:.9},{name:'B',score:.86}]).ambiguous,true);
+ assert.equal(visualSuggestion([{name:'A',score:.55}]),null);
+ assert.equal(cosine([1,0],[0,1]),0);
+ assert.equal(cosine([1,0],[1]),-1);
+});
+test('old model embeddings are ignored',()=>{
+ assert.deepEqual(rankReferences([1,0],[{asset_id:'a',model:'old',vector:[1,0]}],assets),[]);
+});
+test('serial matches preserve leading zeros and ambiguity',()=>{
+ assert.deepEqual(exactSerialMatches(assets,['000123']).map(a=>a.id),['a','c']);
+ assert.deepEqual(exactSerialMatches(assets,['123']),[]);
+ assert.deepEqual(exactSerialMatches(assets,[],'S/N 0001234'),[]);
+ assert.deepEqual(exactSerialMatches(assets,[],'Serial: AB.42/01').map(a=>a.id),['d']);
+ assert.deepEqual(exactSerialMatches(assets,[],'serial: 000124').map(a=>a.id),['b']);
+});
+test('recognize only labelled serials for intake',()=>{
+ assert.deepEqual(serialCandidates('MODEL 24-70\nS/N: 000124'),['000124']);
+ assert.deepEqual(serialCandidates('Serial Number: 000123\nS/N: 000124'),['000123','000124']);
+ assert.deepEqual(serialCandidates('1234567'),[]);
+});
+test('generic category suggestion does not invent model',()=>{assert.equal(gearCategory('reflex camera'),'Camera');assert.equal(gearCategory('camera lens'),'Lens');assert.equal(gearCategory('cat'),'')});
+test('UI bindings refer to existing controls',()=>{
+ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8'),app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+ const ids=new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));
+ for(const [,id] of app.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.has(id),'Missing control: '+id);
+});

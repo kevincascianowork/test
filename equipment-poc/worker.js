@@ -24,6 +24,20 @@ export default {async fetch(req,env){
  if(req.method==='GET'&&u.pathname==='/api/me')return json({username:me.username,role:me.role});
  if(req.method==='POST'&&u.pathname==='/api/logout'){await db.prepare('DELETE FROM live_sessions WHERE token_hash=?').bind(await digest(me.token)).run();return json({ok:true},200,{'Set-Cookie':cookie('',0)});}
  if(req.method==='GET'&&u.pathname==='/api/inventory'){const a=await db.prepare('SELECT * FROM live_assets ORDER BY name').all();const h=await db.prepare('SELECT live_events.*,live_assets.name FROM live_events JOIN live_assets ON live_assets.id=live_events.asset_id ORDER BY at DESC,id DESC LIMIT 100').all();return json({assets:a.results,history:h.results});}
+ if(req.method==='GET'&&u.pathname==='/api/vision'){
+ const rows=await db.prepare('SELECT id,asset_id,model,vector FROM live_vision_refs ORDER BY created_at,id LIMIT 400').all();
+ return json({references:rows.results.map(r=>({...r,vector:JSON.parse(r.vector)}))});
+ }
+ if(req.method==='POST'&&u.pathname==='/api/vision'){
+ if(me.role!=='manager')return json({error:'Manager access required'},403);
+ const {assetId,model,vector}=await req.json();
+ if(typeof assetId!=='string'||model!=='mobilenet-v3-small-float32-v1'||!Array.isArray(vector)||vector.length<16||vector.length>2048||vector.some(v=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)>1.01))return json({error:'Invalid visual reference'},400);
+ const norm=vector.reduce((n,v)=>n+v*v,0);
+ if(norm<0.8||norm>1.2)return json({error:'Invalid visual reference normalization'},400);
+ const id=crypto.randomUUID(),result=await db.prepare('INSERT INTO live_vision_refs(id,asset_id,model,vector) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM live_assets WHERE id=?) AND (SELECT count(*) FROM live_vision_refs WHERE asset_id=?)<4 AND (SELECT count(*) FROM live_vision_refs)<400').bind(id,assetId,model,JSON.stringify(vector),assetId,assetId).run();
+ if(!result.meta.changes)return json({error:'Asset not found or reference limit reached (4 per asset, 400 total).'},409);
+ return json({ok:true,id},201);
+ }
  if(req.method==='POST'&&u.pathname==='/api/assets'){
  if(me.role!=='manager')return json({error:'Manager access required'},403);
  const {name,serial,category}=await req.json();
